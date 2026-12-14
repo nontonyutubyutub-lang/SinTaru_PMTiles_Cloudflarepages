@@ -1,0 +1,6 @@
+/*.pmtiles
+  Content-Type: application/vnd.pmtiles
+  Accept-Ranges: bytes
+  Cache-Control: public, max-age=86400, no-transform
+  Access-Control-Allow-Origin: *
+  Access-Control-Expose-Headers: Content-Range, Content-Length, ETag, Accept-Ranges

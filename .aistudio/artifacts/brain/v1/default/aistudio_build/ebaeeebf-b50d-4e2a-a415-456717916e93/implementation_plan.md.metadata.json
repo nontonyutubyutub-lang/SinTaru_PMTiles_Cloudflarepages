@@ -1,0 +1,6 @@
+{
+  "summary":  "Rencana diagnosis dan perbaikan pemuatan layer Pola Ruang (.pmtiles) saat dideploy ke Cloudflare Pages, mencakup konfigurasi header CDN, penamaan aset bebas spasi, sumber PMTiles tangguh dengan fallback memori jika HTTP Range gagal, serta indikator diagnostik UI.",
+  "updatedAt":  "2026-12-14T07:06:18.103952446Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
