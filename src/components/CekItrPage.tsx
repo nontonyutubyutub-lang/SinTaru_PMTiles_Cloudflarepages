@@ -79,6 +79,7 @@ import {
   FolderTree,
   Sparkles,
   LocateFixed,
+  Loader2,
   Info,
   ExternalLink
 } from 'lucide-react';
@@ -404,6 +405,11 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const inspectionMarkerRef = useRef<L.Marker | null>(null);
+  const userLocationMarkerRef = useRef<L.Marker | null>(null);
+  const userAccuracyCircleRef = useRef<L.Circle | null>(null);
+  const userWatchIdRef = useRef<number | null>(null);
+  const isFollowingUserRef = useRef<boolean>(false);
+  const hasCenteredOnFixRef = useRef<boolean>(false);
   const measureLineRef = useRef<L.Polyline | null>(null);
   const uploadedLayerRef = useRef<L.GeoJSON | null>(null);
 
@@ -546,6 +552,16 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
   const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+
+  // User Location (Google Maps Blue Dot) State — tanpa cek zonasi & tanpa prompt izin
+  const [locationStatus, setLocationStatus] = useState<'idle' | 'locating' | 'active'>('idle');
+  const [isFollowingUser, setIsFollowingUser] = useState<boolean>(false);
+  const [userLocation, setUserLocation] = useState<{
+    lat: number;
+    lng: number;
+    accuracy: number;
+    heading: number | null;
+  } | null>(null);
   const [rtrwKetentuanRows, setRtrwKetentuanRows] = useState<RtrwKetentuanRow[]>(
     KETENTUAN_PEMANFAATAN_RTRW_CSV_DATA
   );
@@ -906,6 +922,14 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     const strukturPerkotaanPane = map.createPane('strukturPerkotaanPane');
     strukturPerkotaanPane.style.zIndex = '470';
 
+    // Dedicated Panes for User Location (Google Maps Blue Dot & Accuracy Halo)
+    const userLocationAccuracyPane = map.createPane('userLocationAccuracyPane');
+    userLocationAccuracyPane.style.zIndex = '474';
+    userLocationAccuracyPane.style.pointerEvents = 'none';
+
+    const userLocationPane = map.createPane('userLocationPane');
+    userLocationPane.style.zIndex = '475';
+
     const desaLabelsGroup = L.layerGroup().addTo(map);
     desaLabelsLayerGroupRef.current = desaLabelsGroup;
 
@@ -1080,6 +1104,12 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     };
     map.on('zoomend', handleSyncLabels);
     map.on('moveend', handleSyncLabels);
+    map.on('dragstart', () => {
+      if (isFollowingUserRef.current) {
+        isFollowingUserRef.current = false;
+        setIsFollowingUser(false);
+      }
+    });
     map.on('popupclose', () => {
       clearSelectedDesaHighlight();
     });
@@ -1126,6 +1156,10 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
       isActive = false;
       abortController.abort();
       clearTimeout(timer);
+      if (userWatchIdRef.current !== null && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+        navigator.geolocation.clearWatch(userWatchIdRef.current);
+        userWatchIdRef.current = null;
+      }
       window.removeEventListener('resize', handleMapResize);
       window.removeEventListener('orientationchange', handleMapResize);
       map.off('zoomend', handleSyncLabels);
@@ -1145,6 +1179,8 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
       desaLabelEntriesRef.current = [];
       tileLayerRef.current = null;
       inspectionMarkerRef.current = null;
+      userLocationMarkerRef.current = null;
+      userAccuracyCircleRef.current = null;
       measureLineRef.current = null;
       uploadedLayerRef.current = null;
       strukturRoadTooltipRef.current = null;
@@ -2324,11 +2360,216 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     }
   };
 
-  // Geolocation
+  // Google Maps-style User Location (Blue Dot) — hanya pelacakan posisi tanpa cek zonasi
+  const buildBlueDotIcon = (heading: number | null) => {
+    const headingHtml =
+      heading !== null && Number.isFinite(heading)
+        ? `<div class="gmaps-blue-dot-heading" style="transform: rotate(${heading.toFixed(1)}deg);"></div>`
+        : '';
+    return L.divIcon({
+      className: 'gmaps-user-location-marker',
+      html: `<div class="gmaps-blue-dot-wrap" aria-label="Lokasi Anda saat ini">
+        <div class="gmaps-blue-dot-pulse"></div>
+        ${headingHtml}
+        <div class="gmaps-blue-dot-core"></div>
+      </div>`,
+      iconSize: [44, 44],
+      iconAnchor: [22, 22],
+      popupAnchor: [0, -14],
+    });
+  };
+
+  const stopUserLocationTracking = () => {
+    if (userWatchIdRef.current !== null && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+      navigator.geolocation.clearWatch(userWatchIdRef.current);
+      userWatchIdRef.current = null;
+    }
+    const map = mapInstanceRef.current;
+    if (map) {
+      if (userLocationMarkerRef.current && map.hasLayer(userLocationMarkerRef.current)) {
+        map.removeLayer(userLocationMarkerRef.current);
+      }
+      if (userAccuracyCircleRef.current && map.hasLayer(userAccuracyCircleRef.current)) {
+        map.removeLayer(userAccuracyCircleRef.current);
+      }
+    }
+    userLocationMarkerRef.current = null;
+    userAccuracyCircleRef.current = null;
+    isFollowingUserRef.current = false;
+    hasCenteredOnFixRef.current = false;
+    setIsFollowingUser(false);
+    setLocationStatus('idle');
+    setUserLocation(null);
+  };
+
+  const renderBlueDotAt = (
+    map: L.Map,
+    lat: number,
+    lng: number,
+    accuracy: number,
+    heading: number | null
+  ) => {
+    const latlng = L.latLng(lat, lng);
+    setUserLocation({ lat, lng, accuracy, heading });
+    setLocationStatus('active');
+
+    // Accuracy halo circle (Google Maps style translucent blue)
+    const circleRadius = Math.max(accuracy, 8);
+    if (userAccuracyCircleRef.current) {
+      userAccuracyCircleRef.current.setLatLng(latlng);
+      userAccuracyCircleRef.current.setRadius(circleRadius);
+      if (!map.hasLayer(userAccuracyCircleRef.current)) {
+        userAccuracyCircleRef.current.addTo(map);
+      }
+    } else {
+      userAccuracyCircleRef.current = L.circle(latlng, {
+        radius: circleRadius,
+        pane: 'userLocationAccuracyPane',
+        interactive: false,
+        color: '#1a73e8',
+        opacity: 0.32,
+        weight: 1,
+        fillColor: '#4285f4',
+        fillOpacity: 0.14,
+      }).addTo(map);
+    }
+
+    // Google Maps Blue Dot marker (informational popup only, no zoning check)
+    const popupHtml = `<div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 6px; color: #0f172a; min-width: 175px;">
+      <div style="display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 800; color: #1a73e8;">
+        <span style="display: inline-block; width: 8px; height: 8px; border-radius: 9999px; background: #1a73e8;"></span>
+        <span>Lokasi Anda Saat Ini</span>
+      </div>
+      <div style="font-size: 10.5px; font-family: monospace; color: #334155; margin-top: 4px;">${lat.toFixed(5)}, ${lng.toFixed(5)}</div>
+      <div style="font-size: 10px; color: #64748b; margin-top: 2px;">Akurasi &plusmn;${Math.round(accuracy)} m</div>
+    </div>`;
+
+    if (userLocationMarkerRef.current) {
+      userLocationMarkerRef.current.setLatLng(latlng);
+      userLocationMarkerRef.current.setIcon(buildBlueDotIcon(heading));
+      userLocationMarkerRef.current.setPopupContent(popupHtml);
+      if (!map.hasLayer(userLocationMarkerRef.current)) {
+        userLocationMarkerRef.current.addTo(map);
+      }
+    } else {
+      userLocationMarkerRef.current = L.marker(latlng, {
+        pane: 'userLocationPane',
+        icon: buildBlueDotIcon(heading),
+        zIndexOffset: 1000,
+      })
+        .addTo(map)
+        .bindPopup(popupHtml, { closeButton: true, autoPan: false });
+    }
+
+    if (!hasCenteredOnFixRef.current) {
+      hasCenteredOnFixRef.current = true;
+      map.flyTo(latlng, Math.max(map.getZoom(), 16), { duration: 0.85 });
+    } else if (isFollowingUserRef.current) {
+      map.panTo(latlng, { animate: true });
+    }
+  };
+
+  const activateMapCenterBlueDot = (map: L.Map) => {
+    const center = map.getCenter();
+    const lat = Number.isFinite(center?.lat) ? center.lat : -7.7075;
+    const lng = Number.isFinite(center?.lng) ? center.lng : 110.0153;
+    renderBlueDotAt(map, lat, lng, 20, null);
+  };
+
+  const startUserLocationTracking = async () => {
+    const map = mapInstanceRef.current;
+    if (!isMapAlive(map)) return;
+
+    if (userWatchIdRef.current !== null && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+      navigator.geolocation.clearWatch(userWatchIdRef.current);
+      userWatchIdRef.current = null;
+    }
+
+    isFollowingUserRef.current = true;
+    hasCenteredOnFixRef.current = false;
+    setIsFollowingUser(true);
+
+    // Gunakan GPS nyata hanya jika izin sudah berstatus 'granted' (tanpa memicu dialog izin)
+    let isAlreadyGranted = false;
+    if (
+      typeof navigator !== 'undefined' &&
+      'geolocation' in navigator &&
+      'permissions' in navigator &&
+      typeof navigator.permissions.query === 'function'
+    ) {
+      try {
+        const perm = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+        isAlreadyGranted = perm.state === 'granted';
+      } catch {
+        isAlreadyGranted = false;
+      }
+    }
+
+    if (!isMapAlive(mapInstanceRef.current)) return;
+
+    if (!isAlreadyGranted) {
+      activateMapCenterBlueDot(mapInstanceRef.current);
+      return;
+    }
+
+    setLocationStatus('locating');
+    userWatchIdRef.current = navigator.geolocation.watchPosition(
+      (position) => {
+        const activeMap = mapInstanceRef.current;
+        if (!isMapAlive(activeMap)) return;
+
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        const accuracy = Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : 25;
+        const heading =
+          typeof position.coords.heading === 'number' && Number.isFinite(position.coords.heading)
+            ? position.coords.heading
+            : null;
+
+        renderBlueDotAt(activeMap, lat, lng, accuracy, heading);
+      },
+      () => {
+        if (userWatchIdRef.current !== null) {
+          navigator.geolocation.clearWatch(userWatchIdRef.current);
+          userWatchIdRef.current = null;
+        }
+        const activeMap = mapInstanceRef.current;
+        if (isMapAlive(activeMap) && !hasCenteredOnFixRef.current) {
+          activateMapCenterBlueDot(activeMap);
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 8000,
+        maximumAge: 5000,
+      }
+    );
+  };
+
   const handleLocateUser = () => {
     soundEffects.playClick();
     if (!isMapAlive(mapInstanceRef.current)) return;
-    mapInstanceRef.current.locate({ setView: true, maxZoom: 14 });
+
+    if (locationStatus === 'idle') {
+      startUserLocationTracking();
+      return;
+    }
+
+    if (locationStatus === 'locating') {
+      stopUserLocationTracking();
+      return;
+    }
+
+    // Active: if user dragged away, re-center on Blue Dot; if already following, turn off tracking
+    if (!isFollowingUserRef.current && userLocation) {
+      isFollowingUserRef.current = true;
+      setIsFollowingUser(true);
+      mapInstanceRef.current.flyTo([userLocation.lat, userLocation.lng], Math.max(mapInstanceRef.current.getZoom(), 16), {
+        duration: 0.65,
+      });
+    } else {
+      stopUserLocationTracking();
+    }
   };
 
   // Parse Decimal or DMS coordinate query (e.g. "-7.7105, 110.0080" or "7°42'37.8\"S 110°00'28.8\"E")
@@ -2789,11 +3030,38 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
             </button>
             <button
               onClick={handleLocateUser}
-              className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer transition-colors"
-              title="Lokasi Saya (GPS)"
-              aria-label="Lokasi Saya GPS"
+              className={`w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                locationStatus === 'active' && isFollowingUser
+                  ? 'bg-[#e8f0fe] text-[#1a73e8] ring-1 ring-[#1a73e8]/30'
+                  : locationStatus === 'active' || locationStatus === 'locating'
+                  ? 'bg-blue-50 text-[#1a73e8] hover:bg-blue-100'
+                  : 'hover:bg-slate-100 text-slate-700'
+              }`}
+              title={
+                locationStatus === 'locating'
+                  ? 'Mencari lokasi Anda... (klik untuk batal)'
+                  : locationStatus === 'active' && !isFollowingUser
+                  ? 'Pusatkan ke Lokasi Saya'
+                  : locationStatus === 'active'
+                  ? 'Pelacakan Lokasi Aktif (klik untuk matikan)'
+                  : 'Lokasi Saya (Blue Dot GPS)'
+              }
+              aria-label={
+                locationStatus === 'locating'
+                  ? 'Mencari lokasi Anda'
+                  : locationStatus === 'active' && !isFollowingUser
+                  ? 'Pusatkan ke Lokasi Saya'
+                  : locationStatus === 'active'
+                  ? 'Matikan Pelacakan Lokasi'
+                  : 'Lokasi Saya GPS'
+              }
+              aria-pressed={locationStatus !== 'idle'}
             >
-              <LocateFixed className="w-4 h-4" />
+              {locationStatus === 'locating' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#1a73e8]" />
+              ) : (
+                <LocateFixed className="w-4 h-4" />
+              )}
             </button>
             <button
               onClick={() => {
