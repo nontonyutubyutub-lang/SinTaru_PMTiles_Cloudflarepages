@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { soundEffects } from '../utils/audio';
 import { ArrowRight, ArrowUpRight, X } from 'lucide-react';
-import layananKkprBerusahaImg from '../assets/images/layanan_kkpr_berusaha_1796717171377.jpg';
-import layananKkprNonBerusahaImg from '../assets/images/layanan_kkpr_non_berusaha_1796717173512.jpg';
+
+const KKPR_BERUSAHA_IMG_SRC = '/assets/aistudio/KKPR_Berusaha.jpg_12fbaeb2.jpeg';
+const KKPR_NON_BERUSAHA_IMG_SRC =
+  '/assets/aistudio/KKPR_NonBerusaha.jpg_8f64a993.jpeg';
 
 const KKPR_BERUSAHA_HTML_SRC = '/KKPR_Berusaha.html';
 const KKPR_NON_BERUSAHA_URL =
@@ -70,12 +72,12 @@ export const MkHorizontalScroll: React.FC = () => {
               type="button"
               onClick={handleOpenKkprBerusaha}
               aria-label="Buka detail Layanan KKPR Berusaha"
-              className="relative h-48 sm:h-56 overflow-hidden bg-[#2E0B38] w-full text-left cursor-pointer block"
+              className="relative aspect-video overflow-hidden bg-[#2E0B38] border-b border-[#581C67]/10 w-full text-left cursor-pointer block"
             >
               {!imgErrors['kkpr-berusaha'] ? (
                 <img
-                  src={layananKkprBerusahaImg}
-                  alt="Kawasan kegiatan berusaha dan komersial Kabupaten Purworejo"
+                  src={KKPR_BERUSAHA_IMG_SRC}
+                  alt="Ilustrasi Layanan KKPR Berusaha OSS"
                   referrerPolicy="no-referrer"
                   onError={() =>
                     setImgErrors((prev) => ({ ...prev, 'kkpr-berusaha': true }))
@@ -92,13 +94,6 @@ export const MkHorizontalScroll: React.FC = () => {
                   </span>
                 </div>
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#24082C]/85 via-[#24082C]/20 to-transparent pointer-events-none" />
-
-              <div className="absolute bottom-3 left-3.5 right-3.5 sm:left-4 sm:right-4 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-white font-mono text-[11px] sm:text-xs">
-                <span>KKPR Berusaha</span>
-                <span aria-hidden="true">·</span>
-                <span>Kegiatan Usaha</span>
-              </div>
             </button>
 
             <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between">
@@ -139,12 +134,12 @@ export const MkHorizontalScroll: React.FC = () => {
               rel="noopener noreferrer"
               onClick={() => soundEffects.playClick()}
               aria-label="Buka portal Layanan KKPR Non-Berusaha di tab baru"
-              className="relative h-48 sm:h-56 overflow-hidden bg-[#2E0B38] w-full text-left cursor-pointer block"
+              className="relative aspect-video overflow-hidden bg-[#2E0B38] border-b border-[#581C67]/10 w-full text-left cursor-pointer block"
             >
               {!imgErrors['kkpr-non-berusaha'] ? (
                 <img
-                  src={layananKkprNonBerusahaImg}
-                  alt="Kawasan permukiman dan fasilitas non-berusaha Kabupaten Purworejo"
+                  src={KKPR_NON_BERUSAHA_IMG_SRC}
+                  alt="Ilustrasi Layanan KKPR Non-Berusaha Si Ida"
                   referrerPolicy="no-referrer"
                   onError={() =>
                     setImgErrors((prev) => ({
@@ -164,13 +159,6 @@ export const MkHorizontalScroll: React.FC = () => {
                   </span>
                 </div>
               )}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#24082C]/85 via-[#24082C]/20 to-transparent pointer-events-none" />
-
-              <div className="absolute bottom-3 left-3.5 right-3.5 sm:left-4 sm:right-4 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-white font-mono text-[11px] sm:text-xs">
-                <span>KKPR Non-Berusaha</span>
-                <span aria-hidden="true">·</span>
-                <span>Portal Perizinan</span>
-              </div>
             </a>
 
             <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between">
