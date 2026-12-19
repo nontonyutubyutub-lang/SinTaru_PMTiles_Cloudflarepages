@@ -547,7 +547,27 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
   const [selectedItr, setSelectedItr] = useState<ClickedItrResult | null>(null);
   const [coordQuery, setCoordQuery] = useState<string>('');
   const [coordSearchError, setCoordSearchError] = useState<string | null>(null);
+  const [isCoordSearchOpen, setIsCoordSearchOpen] = useState<boolean>(false);
+  const coordInputRef = useRef<HTMLInputElement | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isCoordSearchOpen) return;
+    const focusTimer = window.setTimeout(() => {
+      coordInputRef.current?.focus();
+    }, 60);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsCoordSearchOpen(false);
+        setCoordSearchError(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isCoordSearchOpen]);
   const [isItbxModalOpen, setIsItbxModalOpen] = useState<boolean>(false);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
@@ -2687,6 +2707,7 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
     }
 
     setCoordSearchError(null);
+    setIsCoordSearchOpen(false);
     soundEffects.playClick();
 
     const map = mapInstanceRef.current;
@@ -2911,86 +2932,93 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
         <div ref={mapContainerRef} className="w-full h-full absolute inset-0 z-10" />
 
         {/* -----------------------------------------------------------------------
-            A. TOP-CENTER FLOATING REGION BADGE (HIDDEN ON PHONES TO PREVENT OVERLAP)
+            A. EXPANDABLE COORDINATE SEARCH POPOVER (OPENED BY LEFT ACTION BUTTON)
            ----------------------------------------------------------------------- */}
-        <div className="hidden sm:block absolute top-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
-          <div className="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl px-6 py-2 shadow-lg flex flex-col items-center">
-            <span className="font-black text-xs sm:text-sm tracking-wider uppercase text-slate-900 font-sans">
-              KABUPATEN PURWOREJO
-            </span>
-            <span className="text-[10px] font-medium text-slate-500 tracking-normal">
-              Provinsi Jawa Tengah &bull; Rencana Tata Ruang
-            </span>
-          </div>
-        </div>
-
-        {/* -----------------------------------------------------------------------
-            A2. KOTAK PENCARIAN KOORDINAT DI MUKA PETA
-           ----------------------------------------------------------------------- */}
-        <div className="absolute top-3 left-3 right-3 sm:top-[76px] sm:left-16 sm:right-auto sm:w-[320px] lg:top-4 lg:left-16 lg:w-[290px] xl:w-[320px] z-20">
-          <form
-            onSubmit={handleSearchCoordinate}
-            className="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-1.5 shadow-lg flex items-center gap-1.5"
+        {isCoordSearchOpen && (
+          <div
+            role="dialog"
+            aria-label="Pencarian koordinat"
+            className="absolute top-3 left-3 right-3 sm:top-4 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[370px] z-30"
           >
-            <div className="pl-2 text-blue-600 shrink-0" aria-hidden="true">
-              <MapPin className="w-4 h-4" />
-            </div>
-            <input
-              type="text"
-              value={coordQuery}
-              onChange={(e) => {
-                setCoordQuery(e.target.value);
-                if (coordSearchError) setCoordSearchError(null);
-              }}
-              placeholder="Cari koordinat (-7.7105, 110.0080)"
-              aria-label="Cari berdasarkan koordinat"
-              className="flex-1 min-w-0 bg-transparent text-sm sm:text-xs font-mono text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:outline-none py-1.5"
-            />
-            {coordQuery && (
+            <form
+              onSubmit={handleSearchCoordinate}
+              className="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-1.5 shadow-xl flex items-center gap-1.5"
+            >
+              <div className="pl-2 text-blue-600 shrink-0" aria-hidden="true">
+                <MapPin className="w-4 h-4" />
+              </div>
+              <input
+                ref={coordInputRef}
+                type="text"
+                value={coordQuery}
+                onChange={(e) => {
+                  setCoordQuery(e.target.value);
+                  if (coordSearchError) setCoordSearchError(null);
+                }}
+                placeholder="Cari koordinat (-7.7105, 110.0080)"
+                aria-label="Cari berdasarkan koordinat"
+                className="flex-1 min-w-0 bg-transparent text-sm sm:text-xs font-mono text-slate-900 placeholder:text-slate-400 placeholder:font-sans focus:outline-none py-1.5"
+              />
+              {coordQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCoordQuery('');
+                    setCoordSearchError(null);
+                    if (inspectionMarkerRef.current && mapInstanceRef.current) {
+                      mapInstanceRef.current.removeLayer(inspectionMarkerRef.current);
+                      inspectionMarkerRef.current = null;
+                    }
+                    coordInputRef.current?.focus();
+                  }}
+                  aria-label="Bersihkan pencarian koordinat"
+                  className="p-1.5 sm:p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] sm:min-h-0 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-[11px] font-bold transition-colors cursor-pointer shrink-0 shadow-2xs"
+              >
+                <Search className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                <span>Cari</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
-                  setCoordQuery('');
+                  soundEffects.playClick();
+                  setIsCoordSearchOpen(false);
                   setCoordSearchError(null);
-                  if (inspectionMarkerRef.current && mapInstanceRef.current) {
-                    mapInstanceRef.current.removeLayer(inspectionMarkerRef.current);
-                    inspectionMarkerRef.current = null;
-                  }
                 }}
-                aria-label="Bersihkan pencarian koordinat"
+                aria-label="Tutup pencarian koordinat"
+                title="Tutup"
                 className="p-1.5 sm:p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
+            </form>
+            {coordSearchError && (
+              <div className="mt-1.5 bg-rose-50/95 backdrop-blur-md border border-rose-200 text-rose-700 text-[11px] sm:text-[10.5px] font-medium px-3 py-1.5 rounded-xl shadow-sm flex items-center justify-between gap-2">
+                <span>{coordSearchError}</span>
+                <button
+                  type="button"
+                  onClick={() => setCoordSearchError(null)}
+                  aria-label="Tutup peringatan koordinat"
+                  className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0 p-1"
+                >
+                  <X className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                </button>
+              </div>
             )}
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] sm:min-h-0 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-[11px] font-bold transition-colors cursor-pointer shrink-0 shadow-2xs"
-            >
-              <Search className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-              <span>Cari</span>
-            </button>
-          </form>
-          {coordSearchError && (
-            <div className="mt-1.5 bg-rose-50/95 backdrop-blur-md border border-rose-200 text-rose-700 text-[11px] sm:text-[10.5px] font-medium px-3 py-1.5 rounded-xl shadow-sm flex items-center justify-between gap-2">
-              <span>{coordSearchError}</span>
-              <button
-                type="button"
-                onClick={() => setCoordSearchError(null)}
-                aria-label="Tutup peringatan koordinat"
-                className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0 p-1"
-              >
-                <X className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
-              </button>
-            </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* -----------------------------------------------------------------------
-            B. LEFT GIS FLOATING TOOLBARS (BELOW SEARCH BAR ON PHONES)
+            B. LEFT GIS FLOATING TOOLBARS
            ----------------------------------------------------------------------- */}
         {/* Top-Left Tool Group */}
-        <div className="absolute top-[74px] left-3 sm:top-4 sm:left-4 z-20 flex flex-col gap-1.5">
+        <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-20 flex flex-col gap-1.5">
           <div className="bg-white rounded-xl shadow-md border border-slate-200/80 p-1 flex flex-col gap-1">
             <button
               onClick={() => {
@@ -3075,6 +3103,28 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
               <RotateCcw className="w-4 h-4" />
             </button>
           </div>
+
+          {/* Expandable Coordinate Search Action Button (below Reset) */}
+          <button
+            type="button"
+            onClick={() => {
+              soundEffects.playClick();
+              setIsCoordSearchOpen((prev) => {
+                if (prev) setCoordSearchError(null);
+                return !prev;
+              });
+            }}
+            aria-label={isCoordSearchOpen ? 'Tutup Pencarian Koordinat' : 'Cari Koordinat'}
+            aria-expanded={isCoordSearchOpen}
+            title="Cari Koordinat"
+            className={`w-11 h-11 sm:w-10 sm:h-10 rounded-xl shadow-md border flex items-center justify-center cursor-pointer transition-colors ${
+              isCoordSearchOpen
+                ? 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700'
+                : 'bg-white border-slate-200/80 text-slate-700 hover:bg-slate-100 hover:text-blue-600'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
         </div>
 
         {/* -----------------------------------------------------------------------
@@ -3105,7 +3155,7 @@ export const CekItrPage: React.FC<CekItrPageProps> = ({
         </div>
 
         {uploadError && (
-          <div className="absolute top-[74px] sm:top-20 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-24px)] sm:w-auto max-w-md bg-rose-50 border border-rose-300 text-rose-900 px-3.5 sm:px-4 py-2.5 rounded-xl shadow-lg flex items-center justify-between gap-3 text-xs font-semibold">
+          <div className="absolute top-3 sm:top-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-24px)] sm:w-auto max-w-md bg-rose-50 border border-rose-300 text-rose-900 px-3.5 sm:px-4 py-2.5 rounded-xl shadow-lg flex items-center justify-between gap-3 text-xs font-semibold">
             <span>{uploadError}</span>
             <button
               type="button"
